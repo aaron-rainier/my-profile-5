@@ -61,6 +61,11 @@ def chunks(text, limit=40):
     return [c for p in merged for c in halve(p)]
 
 
+def esc(text):
+    """Échappe le texte et colle la ponctuation française à son mot (pas de « ? » seul sur une ligne)."""
+    return html.escape(re.sub(r" ([?!:;])", "\u00a0\\1", text))
+
+
 def load(path):
     a, sr = sf.read(path, dtype="float64")
     if a.ndim > 1:
@@ -85,7 +90,7 @@ def main():
     t = cfg.get("title")
     if t:
         jobs.append({"out": str(work / "titre.png"),
-                     "html": f'<div class="epi"><span class="anton">{html.escape(t["tag"])}</span></div><div class="hook anton out" style="font-size:{t.get("size", 96)}px">{html.escape(t["text"])}</div>'})
+                     "html": f'<div class="epi"><span class="anton">{html.escape(t["tag"])}</span></div><div class="hook anton out" style="font-size:{t.get("size", 96)}px">{esc(t["text"])}</div>'})
         layers.append((work / "titre.png", 0, t.get("seconds", durs[0])))
     voices = []
     for i, s in enumerate(shots):
@@ -100,13 +105,13 @@ def main():
         weights = np.cumsum([0] + [len(p) for p in parts]) / sum(len(p) for p in parts)
         for k, p in enumerate(parts):
             f = work / f"st_{i}_{k}.png"
-            jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{s["color"]}">{html.escape(p)}</div>'})
+            jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{s["color"]}">{esc(p)}</div>'})
             last = k == len(parts) - 1
             layers.append((f, a + (b - a) * weights[k] - 0.05, (max(starts[i] + durs[i], b + 0.25) if last else a + (b - a) * weights[k + 1] - 0.05)))
     e = cfg.get("end")
     if e:
         jobs.append({"out": str(work / "fin.png"),
-                     "html": f'<div class="dim"></div><div class="endt anton out">{html.escape(e["text"])}</div><div class="ends anton out">{html.escape(e["sub"])}</div>'})
+                     "html": f'<div class="dim"></div><div class="endt anton out">{esc(e["text"])}</div><div class="ends anton out">{esc(e["sub"])}</div>'})
         layers.append((work / "fin.png", body, total))
     run(["node", "engine/overlay.mjs"], input=json.dumps(jobs), text=True)
 
