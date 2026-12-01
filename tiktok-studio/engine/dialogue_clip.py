@@ -6,6 +6,11 @@ titre d'accroche au début et carton de fin.
 
 Chaque plan du fichier JSON donne un clip vidéo (le personnage qui parle), la réplique enregistrée,
 son texte et la couleur du personnage. Les chemins sont relatifs au dossier du fichier JSON.
+
+Deux réglages servent quand une réplique dépasse la durée de son clip :
+- "hold" fige la dernière image du clip pendant quelques dixièmes de seconde ;
+- un plan "still" montre la première image d'un autre clip, avec un zoom lent : c'est le plan
+  de réaction, pendant que la voix du plan précédent continue.
 """
 import html
 import json
@@ -69,7 +74,7 @@ def main():
     work = OUT / cfg["id"]
     work.mkdir(parents=True, exist_ok=True)
     shots = cfg["shots"]
-    durs = [duration(base / s["clip"]) for s in shots]
+    durs = [s["seconds"] if "still" in s else duration(base / s["clip"]) + s.get("hold", 0) for s in shots]
     starts = [sum(durs[:i]) for i in range(len(shots))]
     end_s = cfg.get("end", {}).get("seconds", 0)
     body = sum(durs)
@@ -84,6 +89,9 @@ def main():
         layers.append((work / "titre.png", 0, t.get("seconds", durs[0])))
     voices = []
     for i, s in enumerate(shots):
+        if "audio" not in s:
+            voices.append(None)
+            continue
         v = load(base / s["audio"])
         voices.append(v)
         spoken = np.where(np.abs(v) > 0.02)[0]
@@ -94,7 +102,7 @@ def main():
             f = work / f"st_{i}_{k}.png"
             jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{s["color"]}">{html.escape(p)}</div>'})
             last = k == len(parts) - 1
-            layers.append((f, a + (b - a) * weights[k] - 0.05, (starts[i] + durs[i] if last else a + (b - a) * weights[k + 1] - 0.05)))
+            layers.append((f, a + (b - a) * weights[k] - 0.05, (max(starts[i] + durs[i], b + 0.25) if last else a + (b - a) * weights[k + 1] - 0.05)))
     e = cfg.get("end")
     if e:
         jobs.append({"out": str(work / "fin.png"),
@@ -107,7 +115,8 @@ def main():
     n = int(total * SR)
     mix.buf[:n] += village_ambience(total)[:n] * 0.8
     for st, v, s in zip(starts, voices, shots):
-        mix.add(v / max(1e-6, np.abs(v).max()) * 0.85, st, s.get("gain", 1.0))
+        if v is not None:
+            mix.add(v / max(1e-6, np.abs(v).max()) * 0.85, st, s.get("gain", 1.0))
     for st, s in zip(starts, shots):       # ponctuation grave au début d'un plan marqué « sting »
         if s.get("sting"):
             mix.add(build.boom(110, 40, 0.7, 0.2), st, 0.5)
@@ -122,8 +131,17 @@ def main():
     # --- image : plans recadrés en 1080×1920, mis bout à bout, dernier plan figé pour le carton de fin
     inputs, chain = [], []
     for i, s in enumerate(shots):
+        if "still" in s:       # plan de réaction : première image d'un clip, zoom lent
+            still = work / f"still_{i}.png"
+            run(["ffmpeg", "-y", "-loglevel", "error", "-i", base / s["still"], "-frames:v", "1", still])
+            frames = int(round(s["seconds"] * FPS))
+            inputs += ["-loop", "1", "-framerate", FPS, "-t", f"{s['seconds']:.3f}", "-i", still]
+            chain.append(f"[{i}:v]scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
+                         f"zoompan=z='1+0.05*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps={FPS},setsar=1[s{i}]")
+            continue
         inputs += ["-i", base / s["clip"]]
-        chain.append(f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps={FPS},setsar=1[s{i}]")
+        hold = f",tpad=stop_mode=clone:stop_duration={s['hold']}" if s.get("hold") else ""
+        chain.append(f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps={FPS},setsar=1{hold}[s{i}]")
     chain.append("".join(f"[s{i}]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0,tpad=stop_mode=clone:stop_duration={end_s}[v0]")
     last = "v0"
     for k, (f, a, b) in enumerate(layers):
@@ -137,7 +155,7 @@ def main():
     post = cfg.get("post", {})
     (OUT / f"{cfg['id']}-legende.txt").write_text(post.get("caption", "") + "\n\n" + " ".join("#" + h for h in post.get("hashtags", [])) + "\n", encoding="utf-8")
     for st, d, s in zip(starts, durs, shots):
-        print(f"  {st:5.2f} s  ({d:.2f} s)  {s['text']}")
+        print(f"  {st:5.2f} s  ({d:.2f} s)  {s.get('text', '(plan de réaction)')}")
     print(f"Vidéo prête : {final}  ({total:.1f} s)")
 
 

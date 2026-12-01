@@ -1,17 +1,70 @@
 {
   "id": "clip-002-le-marche-ep1",
-  "title": { "tag": "Le marché · épisode 1", "text": "La tomate chez les fruits", "size": 78, "seconds": 2.9 },
+  "title": {
+    "tag": "Le marché · épisode 1",
+    "text": "La tomate chez les fruits",
+    "size": 78,
+    "seconds": 2.9
+  },
   "shots": [
-    { "clip": "c1.mp4", "audio": "l1.wav", "color": "#FF7A6B", "text": "Comment ça, j'ai pas le droit de m'asseoir ici ?!" },
-    { "clip": "c2.mp4", "audio": "l2.wav", "color": "#FF9EC4", "text": "Ici, c'est le rayon des fruits. Toi, t'es un légume." },
-    { "clip": "c3.mp4", "audio": "l3.wav", "color": "#FF7A6B", "text": "La tomate, c'est un fruit ! C'est la science qui le dit !" },
-    { "clip": "c4.mp4", "audio": "l4.wav", "color": "#FFE14D", "text": "T'as déjà vu une tomate dans une salade de fruits ?" },
-    { "clip": "c5.mp4", "audio": "l5.wav", "color": "#FF7A6B", "text": "Et toi, la fraise ? T'es même pas un vrai fruit. T'es un faux fruit." },
-    { "clip": "c6.mp4", "audio": "l6.wav", "color": "#FF9EC4", "text": "Pardon ?!", "sting": true }
+    {
+      "clip": "c1.mp4",
+      "audio": "l1.wav",
+      "color": "#FFFFFF",
+      "text": "Comment ça, j'ai pas le droit de m'asseoir ici ?!"
+    },
+    {
+      "clip": "c2.mp4",
+      "audio": "l2.wav",
+      "color": "#FFFFFF",
+      "text": "Ici, c'est le rayon des fruits. Toi, t'es un légume."
+    },
+    {
+      "clip": "c3.mp4",
+      "audio": "l3.wav",
+      "color": "#FFFFFF",
+      "text": "La tomate, c'est un fruit ! C'est la science qui le dit !"
+    },
+    {
+      "clip": "c4.mp4",
+      "audio": "l4.wav",
+      "color": "#FFFFFF",
+      "text": "T'as déjà vu une tomate dans une salade de fruits ?",
+      "hold": 0.4
+    },
+    {
+      "clip": "c5.mp4",
+      "audio": "l5.wav",
+      "color": "#FFFFFF",
+      "text": "Et toi, la fraise ? T'es même pas un vrai fruit. T'es un faux fruit.",
+      "hold": 0.3
+    },
+    {
+      "still": "c6.mp4",
+      "seconds": 1.55
+    },
+    {
+      "clip": "c6.mp4",
+      "audio": "l6.wav",
+      "color": "#FFFFFF",
+      "text": "Pardon ?!",
+      "sting": true
+    }
   ],
-  "end": { "text": "À suivre…", "sub": "La fraise, vrai fruit ou pas ?", "seconds": 1.6 },
+  "end": {
+    "text": "À suivre…",
+    "sub": "La fraise, vrai fruit ou pas ?",
+    "seconds": 1.6
+  },
   "post": {
     "caption": "La tomate veut s'asseoir avec les fruits 🍅 Épisode 1. Tu savais que la fraise n'est pas un vrai fruit ? Team tomate ou team fraise ? 👇 (vidéo générée par IA)",
-    "hashtags": ["fruits", "humour", "tomate", "fraise", "serie", "ia"]
+    "hashtags": [
+      "fruits",
+      "humour",
+      "tomate",
+      "fraise",
+      "serie",
+      "ia"
+    ]
   }
 }
