@@ -11,6 +11,15 @@ html,body{margin:0;width:1080px;height:1920px;background:transparent;overflow:hi
 .tag{position:absolute;left:60px;top:1196px;background:#E1001A;color:#fff;font-size:54px;letter-spacing:3px;padding:12px 28px 14px}
 .title{position:absolute;left:60px;top:1282px;background:rgba(255,255,255,.97);color:#0A0F1F;font-size:56px;letter-spacing:1px;padding:13px 28px 15px;white-space:nowrap}
 .cap{position:absolute;left:90px;width:900px;bottom:748px;display:flex;justify-content:center}
+/* épisodes dialogués : étiquette de série, titre d'accroche, gros sous-titres, carton de fin */
+.out{text-shadow:6px 0 0 #0A0F1F,-6px 0 0 #0A0F1F,0 6px 0 #0A0F1F,0 -6px 0 #0A0F1F,4px 4px 0 #0A0F1F,-4px 4px 0 #0A0F1F,4px -4px 0 #0A0F1F,-4px -4px 0 #0A0F1F,0 12px 0 rgba(0,0,0,.45)}
+.epi{position:absolute;left:0;width:1080px;top:168px;display:flex;justify-content:center}
+.epi span{font-size:42px;letter-spacing:4px;background:#FFD43B;color:#0A0F1F;padding:10px 26px 12px;border-radius:999px}
+.hook{position:absolute;left:60px;width:960px;top:250px;text-align:center;font-size:96px;line-height:1.06;color:#fff}
+.sub{position:absolute;left:90px;width:860px;top:1236px;text-align:center;font-size:80px;line-height:1.08}
+.endt{position:absolute;left:0;width:1080px;top:720px;text-align:center;font-size:170px;color:#FFD43B}
+.ends{position:absolute;left:90px;width:900px;top:930px;text-align:center;font-size:74px;line-height:1.08;color:#fff}
+.dim{position:absolute;left:0;top:0;width:1080px;height:1920px;background:rgba(5,8,18,.55)}
 .cap span{font-family:'Inter',sans-serif;font-weight:800;font-size:48px;line-height:1.22;color:#fff;text-align:center;
   background:rgba(0,0,0,.62);padding:12px 26px 14px;border-radius:16px}
 `;
