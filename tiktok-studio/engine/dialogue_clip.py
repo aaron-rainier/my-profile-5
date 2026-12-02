@@ -52,7 +52,8 @@ def chunks(text, limit=40):
         spaces = [i for i, c in enumerate(p) if c == " " and p[i + 1 : i + 2] not in "?!:;"]
         if not spaces:
             return [p]
-        cut = min(spaces, key=lambda i: abs(i - len(p) / 2))
+        commas = [i for i in spaces if p[i - 1] in ",;:" and 0.25 <= i / len(p) <= 0.75]
+        cut = min(commas or spaces, key=lambda i: abs(i - len(p) / 2))   # une virgule proche du milieu passe avant l'équilibre
         return halve(p[:cut].strip()) + halve(p[cut:].strip())
 
     parts = [p.strip() for p in re.findall(r"[^.!?…]+[.!?…]*(?:\s*[!?])*", text) if p.strip()]
