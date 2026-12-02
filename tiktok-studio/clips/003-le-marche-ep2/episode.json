@@ -1,0 +1,17 @@
+{
+  "id": "clip-003-le-marche-ep2",
+  "tag": "Le marché · épisode 2",
+  "tight": 0.55,
+  "shots": [
+    { "clip": "s1.mp4", "audio": "f1.wav", "color": "#FFFFFF", "text": "Faux fruit ?! Répète un peu pour voir !" },
+    { "clip": "s2.mp4", "audio": "t2.wav", "color": "#FFFFFF", "text": "Tes vrais fruits, ce sont tes petits grains." },
+    { "clip": "s3.mp4", "audio": "f3.wav", "color": "#FFFFFF", "text": "Mes petits grains ?!" },
+    { "clip": "s4.mp4", "audio": "c4.wav", "color": "#FFFFFF", "text": "Donc en vrai, t'es juste une assiette." },
+    { "clip": "s5.mp4", "audio": "f5.wav", "color": "#FFFFFF", "text": "Une assiette ?!", "sting": true }
+  ],
+  "end": { "text": "À suivre…", "sub": "La fraise appelle son avocat 🥑", "seconds": 1.6 },
+  "post": {
+    "caption": "La fraise apprend qu'elle n'est pas un fruit 🍓 Épisode 2. Ses vrais fruits, ce sont ses petits grains (c'est vrai, vérifie). Elle appelle son avocat 🥑 Team fraise ou team tomate ? 👇 (vidéo générée par IA)",
+    "hashtags": ["fruits", "humour", "fraise", "tomate", "serie", "ia"]
+  }
+}

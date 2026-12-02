@@ -11,6 +11,10 @@ Deux réglages servent quand une réplique dépasse la durée de son clip :
 - "hold" fige la dernière image du clip pendant quelques dixièmes de seconde ;
 - un plan "still" montre la première image d'un autre clip, avec un zoom lent : c'est le plan
   de réaction, pendant que la voix du plan précédent continue.
+
+Réglages d'ensemble facultatifs : "tag" affiche une petite étiquette de série pendant tout
+l'épisode ; "tight" coupe chaque clip quelques dixièmes de seconde après la fin de sa réplique,
+pour un rythme serré.
 """
 import html
 import json
@@ -79,7 +83,17 @@ def main():
     work = OUT / cfg["id"]
     work.mkdir(parents=True, exist_ok=True)
     shots = cfg["shots"]
-    durs = [s["seconds"] if "still" in s else duration(base / s["clip"]) + s.get("hold", 0) for s in shots]
+    tight = cfg.get("tight")
+
+    def clip_len(s):
+        full = duration(base / s["clip"])
+        if tight is None or "audio" not in s:
+            return full
+        v = load(base / s["audio"])
+        return min(full, np.where(np.abs(v) > 0.02)[0][-1] / SR + tight)
+
+    cuts = [None if "still" in s else clip_len(s) for s in shots]
+    durs = [s["seconds"] if "still" in s else c + s.get("hold", 0) for s, c in zip(shots, cuts)]
     starts = [sum(durs[:i]) for i in range(len(shots))]
     end_s = cfg.get("end", {}).get("seconds", 0)
     body = sum(durs)
@@ -92,6 +106,9 @@ def main():
         jobs.append({"out": str(work / "titre.png"),
                      "html": f'<div class="epi"><span class="anton">{html.escape(t["tag"])}</span></div><div class="hook anton out" style="font-size:{t.get("size", 96)}px">{esc(t["text"])}</div>'})
         layers.append((work / "titre.png", 0, t.get("seconds", durs[0])))
+    if cfg.get("tag"):
+        jobs.append({"out": str(work / "etiquette.png"), "html": f'<div class="epi"><span class="anton">{esc(cfg["tag"])}</span></div>'})
+        layers.append((work / "etiquette.png", 0, body))
     voices = []
     for i, s in enumerate(shots):
         if "audio" not in s:
@@ -107,7 +124,7 @@ def main():
             f = work / f"st_{i}_{k}.png"
             jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{s["color"]}">{esc(p)}</div>'})
             last = k == len(parts) - 1
-            layers.append((f, a + (b - a) * weights[k] - 0.05, (max(starts[i] + durs[i], b + 0.25) if last else a + (b - a) * weights[k + 1] - 0.05)))
+            layers.append((f, 0 if i == 0 and k == 0 else a + (b - a) * weights[k] - 0.05, (max(starts[i] + durs[i], b + 0.25) if last else a + (b - a) * weights[k + 1] - 0.05)))
     e = cfg.get("end")
     if e:
         jobs.append({"out": str(work / "fin.png"),
@@ -146,7 +163,8 @@ def main():
             continue
         inputs += ["-i", base / s["clip"]]
         hold = f",tpad=stop_mode=clone:stop_duration={s['hold']}" if s.get("hold") else ""
-        chain.append(f"[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps={FPS},setsar=1{hold}[s{i}]")
+        chain.append(f"[{i}:v]trim=duration={cuts[i]:.3f},setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+                     f"crop=1080:1920,fps={FPS},setsar=1{hold}[s{i}]")
     chain.append("".join(f"[s{i}]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0,tpad=stop_mode=clone:stop_duration={end_s}[v0]")
     last = "v0"
     for k, (f, a, b) in enumerate(layers):
