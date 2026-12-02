@@ -19,6 +19,7 @@ html,body{margin:0;width:1080px;height:1920px;background:transparent;overflow:hi
 .sub{position:absolute;left:90px;width:860px;top:1236px;text-align:center;font-size:80px;line-height:1.08;text-wrap:balance}
 .endt{position:absolute;left:0;width:1080px;top:720px;text-align:center;font-size:170px;color:#FFD43B}
 .ends{position:absolute;left:110px;width:860px;top:930px;text-align:center;font-size:74px;line-height:1.08;color:#fff;text-wrap:balance}
+.card{position:absolute;left:90px;width:900px;top:800px;text-align:center;font-size:112px;line-height:1.08;color:#fff;text-wrap:balance}
 .dim{position:absolute;left:0;top:0;width:1080px;height:1920px;background:rgba(5,8,18,.55)}
 .cap span{font-family:'Inter',sans-serif;font-weight:800;font-size:48px;line-height:1.22;color:#fff;text-align:center;
   background:rgba(0,0,0,.62);padding:12px 26px 14px;border-radius:16px}

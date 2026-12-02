@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Monte un épisode « à plans libres » : plans parlés accélérés, plans muets, images animées, cartons,
+répliques hors champ, zooms, bruitages et nappes de tension.
+
+    python3 engine/scene_clip.py clips/004-le-marche-ep2/episode.json
+
+Le fichier JSON décrit une suite de plans (« beats »). Les chemins sont relatifs à son dossier.
+Chaque plan montre UNE source d'image :
+  "clip"   : une vidéo (personnage qui parle, ou plan muet) ; "speed" l'accélère, "from" saute son début ;
+  "freeze" : une image arrêtée d'une vidéo ("at" : instant dans la vidéo) ;
+  "image"  : une image fixe ;
+  "card"   : un carton noir avec quelques mots.
+Il peut porter une réplique ("audio" + "text"), entendue à l'image ou hors champ ; si elle dure plus
+longtemps que le plan, elle continue sur le plan suivant. Sa durée est "seconds", ou à défaut la fin
+de la réplique plus un court silence ("gap").
+
+Mise en scène d'un plan : "zoom" (nombre, ou [début, fin]), "focus" ([x, y] entre 0 et 1, ou deux
+points pour un panoramique), "punch" ([facteur, instant]) pour un coup de zoom, "shake" (secondes de
+tremblement), "mood": "tense" (image assombrie), "quiet": true (l'ambiance se tait),
+"bed": "pulse" | "drone" | "heartbeat" | "ticks" (nappe tenue tant que les plans voisins la portent),
+"sfx": [{"name", "at", "gain", "d"}] (bruitages ; "at" est compté depuis le début du plan).
+
+Réglages d'ensemble : "speed" (accélération par défaut des clips), "gap", "tag", "ambience", "end".
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build
+from dialogue_clip import chunks, duration, esc, load, run
+from finish_clip import village_ambience
+
+ROOT, OUT, SR, FPS = build.ROOT, build.OUT, build.SR, 24
+
+
+# ----------------------------------------------------------------------------- bruitages
+# Les téléphones ne restituent presque rien sous 150 Hz : chaque son garde de l'énergie au-dessus.
+def _place(out, s, at):
+    i = int(at * SR)
+    if 0 <= i < len(out):
+        out[i : i + len(s)] += s[: len(out) - i]
+
+
+def heartbeat(d, bpm0=76, bpm1=136):
+    """Battement de cœur qui s'emballe."""
+    out, t = np.zeros(int(d * SR)), 0.0
+    while t < d - 0.3:
+        for off, g in ((0.0, 1.0), (0.15, 0.6)):
+            _place(out, build.filt(build.boom(190, 60, 0.2, 0.055), "lowpass", 500) * g, t + off)
+        t += 60 / (bpm0 + (bpm1 - bpm0) * t / d)
+    return out
+
+
+def drone(d):
+    """Nappe inquiétante : deux notes à un demi-ton d'écart, qui tremblent."""
+    t = build.axis(d)
+    s = sum(build.saw(f, t, 6) for f in (110.0, 116.54, 220.6)) / 3
+    s = build.filt(s, "lowpass", 900) * (0.75 + 0.25 * np.sin(2 * np.pi * 5.5 * t))
+    air = build.filt(build.rng.standard_normal(len(t)), "bandpass", [400, 1100]) * 0.12
+    return (s + air) * np.minimum(1, t / 0.5) * np.minimum(1, (d - t) / 0.2)
+
+
+def pulse(d, bpm=116):
+    """Basse qui pulse à la croche, avec un demi-ton qui inquiète toutes les quatre notes."""
+    out, step, i = np.zeros(int(d * SR)), 60 / bpm / 2, 0
+    notes = (110.0, 110.0, 110.0, 116.54)
+    while i * step < d - 0.15:
+        f = notes[i % 4]
+        _place(out, (build.pluck(f, 0.22, 0.07) + 0.6 * build.pluck(f * 2, 0.22, 0.05) + 0.3 * build.pluck(f * 4, 0.22, 0.03)) * (1.0 if i % 2 == 0 else 0.6), i * step)
+        i += 1
+    t = build.axis(d)[: len(out)]
+    return out * np.minimum(1, t / 0.25) * np.minimum(1, (d - t) / 0.12)
+
+
+def ticks(d, rate=2.0):
+    """Tic-tac d'horloge."""
+    out, i = np.zeros(int(d * SR)), 0
+    while i / rate < d - 0.08:
+        _place(out, build.tick(1150 if i % 2 == 0 else 870), i / rate)
+        i += 1
+    return out
+
+
+def hit(d=1.4):
+    """Coup dramatique : accord mineur grave et choc."""
+    t = build.axis(d)
+    chord = sum(build.saw(f, t, 8) for f in (110.0, 130.81, 164.81, 220.0)) / 4
+    out = build.filt(chord, "lowpass", 1500) * np.exp(-t / 0.42) * 0.9
+    b = build.boom(170, 55, 0.6, 0.18)
+    out[: len(b)] += b * 0.8
+    return out * np.minimum(1, t / 0.004)
+
+
+def scratch(d=0.3):
+    """Arrêt net : frottement dont la hauteur chute puis remonte."""
+    t = build.axis(d)
+    k = t / d
+    f = 1900 * (1 - 0.7 * np.sin(np.pi * k) ** 0.7)
+    tone = np.sign(np.sin(2 * np.pi * np.cumsum(f) / SR)) * 0.22
+    noise = build.filt(build.rng.standard_normal(len(t)), "bandpass", [700, 3500]) * (0.5 + 0.5 * np.sin(2 * np.pi * 28 * t))
+    return (noise + tone) * np.sin(np.pi * k) ** 0.5
+
+
+SFX = {
+    "boom": lambda d: build.boom(170, 50, 0.7, 0.2),
+    "hit": lambda d: hit(d or 1.4),
+    "riser": lambda d: build.riser(d or 1.0),
+    "whoosh": lambda d: build.whoosh(d or 0.36),
+    "ding": lambda d: build.ding(),
+    "pop": lambda d: build.pop(),
+    "scratch": lambda d: scratch(d or 0.3),
+    "heartbeat": lambda d: heartbeat(d or 2.0),
+    "ticks": lambda d: ticks(d or 2.0),
+    "drone": lambda d: drone(d or 2.0),
+    "pulse": lambda d: pulse(d or 2.0),
+}
+BED_GAIN = {"pulse": 0.16, "drone": 0.16, "heartbeat": 0.5, "ticks": 0.3}
+
+
+# ----------------------------------------------------------------------------- image
+def camera(b, frames, still):
+    """Filtre de cadrage d'un plan : zoom, panoramique, coup de zoom, tremblement, ambiance colorée."""
+    z = b.get("zoom", [1.0, 1.06] if still else 1.0)
+    z0, z1 = (z, z) if isinstance(z, (int, float)) else z
+    f = b.get("focus", [0.5, 0.4])
+    (fx0, fy0), (fx1, fy1) = (f, f) if isinstance(f[0], (int, float)) else f
+    shake = b.get("shake", 0)
+    if shake:
+        z0, z1 = max(z0, 1.04), max(z1, 1.04)
+    p = f"(on/{max(1, frames - 1)})"
+    zoom = f"({z0}+({z1 - z0})*{p})"
+    if b.get("punch"):
+        factor, at = b["punch"]
+        zoom += f"*(1+{factor - 1}*clip((on-{at * FPS:.1f})/3,0,1))"
+    x = f"(iw-iw/zoom)*({fx0}+({fx1 - fx0})*{p})"
+    y = f"(ih-ih/zoom)*({fy0}+({fy1 - fy0})*{p})"
+    if shake:
+        fade = f"max(0,1-on/{shake * FPS:.1f})"
+        x += f"+26*sin(on*2.9)*{fade}"
+        y += f"+20*cos(on*3.7)*{fade}"
+    mood = {"tense": ",eq=saturation=0.72:contrast=1.08:brightness=-0.04,vignette=angle=PI/4.2",
+            "dark": ",eq=saturation=0.5:contrast=1.12:brightness=-0.10,vignette=angle=PI/3.6"}.get(b.get("mood"), "")
+    return (f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
+            f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s=1080x1920:fps={FPS},setsar=1{mood},format=yuv420p")
+
+
+def main():
+    cfg_path = Path(sys.argv[1]).resolve()
+    cfg, base = json.loads(cfg_path.read_text(encoding="utf-8")), cfg_path.parent
+    work = OUT / cfg["id"]
+    work.mkdir(parents=True, exist_ok=True)
+    beats, gap0, speed0 = cfg["beats"], cfg.get("gap", 0.15), cfg.get("speed", 1.0)
+
+    # --- durées : chaque plan dure un nombre entier d'images, pour que le son ne dérive pas
+    voices, frames = [], []
+    for b in beats:
+        v = load(base / b["audio"]) if "audio" in b else None
+        voices.append(v)
+        said = b.get("audio_at", 0.0) + np.where(np.abs(v) > 0.02)[0][-1] / SR + b.get("gap", gap0) if v is not None else None
+        if "clip" in b:
+            natural = (duration(base / b["clip"]) - b.get("from", 0.0)) / b.get("speed", speed0)
+            d = min(b.get("seconds", said or natural), natural) + b.get("hold", 0)
+        else:
+            d = b["seconds"] if "seconds" in b else said
+        frames.append(max(2, round(d * FPS)))
+    durs = [n / FPS for n in frames]
+    starts = [sum(durs[:i]) for i in range(len(beats))]
+    end = cfg.get("end")
+    end_s = end.get("seconds", 0) if end else 0
+    body = sum(durs)
+    total = body + end_s
+
+    # --- calques : étiquette de série, sous-titres, cartons, carton de fin
+    jobs, layers, subs = [], [], []
+    if cfg.get("tag"):
+        jobs.append({"out": str(work / "etiquette.png"), "html": f'<div class="epi"><span class="anton">{esc(cfg["tag"])}</span></div>'})
+        layers.append((work / "etiquette.png", 0, body))
+    last_end = 0.0
+    for i, (b, v) in enumerate(zip(beats, voices)):
+        if "card" in b:
+            f = work / f"carton_{i}.png"
+            jobs.append({"out": str(f), "html": f'<div class="card anton out">{esc(b["card"])}</div>'})
+            layers.append((f, starts[i], starts[i] + durs[i]))
+        if v is None:
+            continue
+        spoken = np.where(np.abs(v) > 0.02)[0]
+        at = starts[i] + b.get("audio_at", 0.0)
+        a, z = at + spoken[0] / SR, at + spoken[-1] / SR
+        if a < last_end - 0.08:
+            print(f"  ⚠ la réplique du plan {i + 1} commence {last_end - a:.2f} s avant la fin de la précédente")
+        last_end = z
+        parts = chunks(b["text"])
+        w = np.cumsum([0] + [len(p) for p in parts]) / sum(len(p) for p in parts)
+        for k, p in enumerate(parts):
+            f = work / f"st_{i}_{k}.png"
+            jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{b.get("color", "#FFFFFF")}">{esc(p)}</div>'})
+            t0 = 0.0 if not subs and a < 0.4 else a + (z - a) * w[k] - 0.05
+            t1 = max(starts[i] + durs[i], z + 0.25) if k == len(parts) - 1 else a + (z - a) * w[k + 1] - 0.05
+            subs.append([f, t0, t1])
+    for k, s in enumerate(subs):          # un sous-titre s'efface quand le suivant arrive
+        if k + 1 < len(subs):
+            s[2] = min(s[2], subs[k + 1][1])
+        s[2] = min(s[2], body)
+    layers += [tuple(s) for s in subs]
+    if end:
+        jobs.append({"out": str(work / "fin.png"),
+                     "html": f'<div class="dim"></div><div class="endt anton out">{esc(end["text"])}</div><div class="ends anton out">{esc(end["sub"])}</div>'})
+        layers.append((work / "fin.png", body, total))
+    run(["node", "engine/overlay.mjs"], input=json.dumps(jobs), text=True)
+
+    # --- son
+    n = int(total * SR)
+    mix = build.Mix(total)
+    level = np.zeros(n)                   # ambiance de marché, coupée sur les plans « quiet » et les cartons
+    for st, d, b in zip(starts, durs, beats):
+        level[int(st * SR) : int((st + d) * SR)] = 0.0 if b.get("quiet") or "card" in b else b.get("ambience", cfg.get("ambience", 0.8))
+    level[int(body * SR) :] = cfg.get("ambience", 0.8) * 0.5
+    k = int(0.08 * SR)
+    level = np.convolve(level, np.ones(k) / k, mode="same")
+    mix.buf[:n] += village_ambience(total)[:n] * level[:, None]
+    for st, v, b in zip(starts, voices, beats):
+        if v is not None:
+            mix.add(v / max(1e-6, np.abs(v).max()) * 0.85, st + b.get("audio_at", 0.0), b.get("gain", 1.0))
+    for st, b in zip(starts, beats):
+        for fx in b.get("sfx", []):
+            mix.add(SFX[fx["name"]](fx.get("d")), st + fx.get("at", 0.0), fx.get("gain", 0.4), fx.get("pan", 0.0))
+    i = 0
+    while i < len(beats):                 # nappes : une seule prise par suite de plans qui portent la même
+        bed = beats[i].get("bed")
+        j = i
+        while bed and j + 1 < len(beats) and beats[j + 1].get("bed") == bed:
+            j += 1
+        if bed:
+            mix.add(SFX[bed](starts[j] + durs[j] - starts[i]), starts[i], beats[i].get("bed_gain", BED_GAIN[bed]))
+        i = j + 1
+    if end:
+        if end.get("sfx", "bell") == "bell":
+            for f in (440.0, 523.25, 659.25):
+                mix.add(build.bell(f, 1.2, 0.4), body + 0.05, 0.1)
+        else:
+            mix.add(SFX[end["sfx"]](None), body, end.get("sfx_gain", 0.45))
+    audio = mix.buf[:n]
+    import pyloudnorm
+    audio = audio * 10 ** ((-14.0 - pyloudnorm.Meter(SR).integrated_loudness(audio)) / 20)
+    sf.write(work / "audio.wav", np.tanh(audio / 0.84) * 0.84, SR, subtype="PCM_16")
+
+    # --- image
+    inputs, chain = [], []
+    for i, (b, nf) in enumerate(zip(beats, frames)):
+        d = nf / FPS
+        if "clip" in b:
+            k, src0 = b.get("speed", speed0), b.get("from", 0.0)
+            inputs += ["-i", base / b["clip"]]
+            head = (f"[{i}:v]trim=start={src0:.3f}:duration={(d - b.get('hold', 0)) * k:.3f},setpts=(PTS-STARTPTS)/{k},fps={FPS},"
+                    f"tpad=stop_mode=clone:stop_duration=3,trim=end_frame={nf},setpts=PTS-STARTPTS,")
+            chain.append(head + camera(b, nf, False) + f"[s{i}]")
+        elif "card" in b:
+            inputs += ["-f", "lavfi", "-t", f"{d + 0.5:.3f}", "-i", f"color=c=0x05070F:s=1080x1920:r={FPS}"]
+            chain.append(f"[{i}:v]trim=end_frame={nf},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[s{i}]")
+        else:
+            src = base / b["image"] if "image" in b else work / f"arret_{i}.png"
+            if "freeze" in b:
+                run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{b.get('at', 0.0):.3f}", "-i", base / b["freeze"], "-frames:v", "1", src])
+            inputs += ["-loop", "1", "-framerate", FPS, "-t", f"{d + 0.5:.3f}", "-i", src]
+            chain.append(f"[{i}:v]trim=end_frame={nf},setpts=PTS-STARTPTS," + camera(b, nf, True) + f"[s{i}]")
+    chain.append("".join(f"[s{i}]" for i in range(len(beats))) + f"concat=n={len(beats)}:v=1:a=0,tpad=stop_mode=clone:stop_duration={end_s}[v0]")
+    last = "v0"
+    for k, (f, a, z) in enumerate(layers):
+        inputs += ["-i", f]
+        chain.append(f"[{last}][{len(beats) + k}:v]overlay=0:0:enable='between(t,{a:.3f},{z:.3f})'[o{k}]")
+        last = f"o{k}"
+    final = OUT / f"{cfg['id']}.mp4"
+    run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-i", work / "audio.wav", "-filter_complex", ";".join(chain),
+         "-map", f"[{last}]", "-map", f"{len(beats) + len(layers)}:a", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+         "-r", FPS, "-t", f"{total:.3f}", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", final])
+    post = cfg.get("post", {})
+    (OUT / f"{cfg['id']}-legende.txt").write_text(post.get("caption", "") + "\n\n" + " ".join("#" + h for h in post.get("hashtags", [])) + "\n", encoding="utf-8")
+    for st, d, b in zip(starts, durs, beats):
+        what = b.get("text") or (f"[carton] {b['card']}" if "card" in b else "(plan muet)")
+        print(f"  {st:5.2f} s  ({d:.2f} s)  {what}")
+    print(f"Vidéo prête : {final}  ({total:.1f} s)")
+
+
+if __name__ == "__main__":
+    main()
