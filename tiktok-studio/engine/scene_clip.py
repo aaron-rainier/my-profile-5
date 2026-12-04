@@ -144,6 +144,14 @@ def badge(path):
     return f'<img src="data:image/jpeg;base64,{base64.b64encode(jpg).decode()}">'
 
 
+def even(v, target=-17.0):
+    """Met une réplique au même volume ressenti que les autres : niveau moyen des passages parlés, pas la crête."""
+    n = int(0.05 * SR)
+    rms = np.array([np.sqrt((v[i : i + n] ** 2).mean()) for i in range(0, max(1, len(v) - n), n)])
+    loud = rms[rms > 0.1 * rms.max()]
+    return v * 10 ** (target / 20) / max(1e-6, np.sqrt((loud ** 2).mean()))
+
+
 # ----------------------------------------------------------------------------- image
 def camera(b, frames, still):
     """Filtre de cadrage d'un plan : zoom, panoramique, coup de zoom, tremblement, ambiance colorée."""
@@ -258,7 +266,7 @@ def main():
     mix.buf[:n] += village_ambience(total)[:n] * level[:, None]
     for st, v, b in zip(starts, voices, beats):
         if v is not None:
-            mix.add(v / max(1e-6, np.abs(v).max()) * 0.85, st + b.get("audio_at", 0.0), b.get("gain", 1.0))
+            mix.add(even(v), st + b.get("audio_at", 0.0), b.get("gain", 1.0))
     for st, b in zip(starts, beats):
         for fx in b.get("sfx", []):
             mix.add(SFX[fx["name"]](fx.get("d")), st + fx.get("at", 0.0), fx.get("gain", 0.4), fx.get("pan", 0.0))
