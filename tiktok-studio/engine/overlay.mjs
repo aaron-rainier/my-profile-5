@@ -21,6 +21,12 @@ html,body{margin:0;width:1080px;height:1920px;background:transparent;overflow:hi
 .ends{position:absolute;left:110px;width:860px;top:930px;text-align:center;font-size:74px;line-height:1.08;color:#fff;text-wrap:balance}
 .card{position:absolute;left:90px;width:900px;top:800px;text-align:center;font-size:112px;line-height:1.08;color:#fff;text-wrap:balance}
 .dim{position:absolute;left:0;top:0;width:1080px;height:1920px;background:rgba(5,8,18,.55)}
+/* nom du personnage au-dessus de son sous-titre, avec sa pastille quand il parle hors champ */
+.who{position:absolute;left:0;width:1080px;top:1126px;height:92px;display:flex;justify-content:center;align-items:center;gap:16px}
+.who span{font-size:40px;letter-spacing:3px;color:#0A0F1F;padding:8px 22px 10px;border-radius:999px;box-shadow:0 5px 0 rgba(0,0,0,.45)}
+.who img{width:112px;height:112px;border-radius:50%;object-fit:cover;border:6px solid #fff;box-shadow:0 5px 0 rgba(0,0,0,.45)}
+/* ombre d'une main qui approche */
+.shade{position:absolute;left:0;top:0;width:1080px;height:1920px;filter:blur(8px);opacity:.45}
 .cap span{font-family:'Inter',sans-serif;font-weight:800;font-size:48px;line-height:1.22;color:#fff;text-align:center;
   background:rgba(0,0,0,.62);padding:12px 26px 14px;border-radius:16px}
 `;
@@ -30,6 +36,7 @@ const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
 for (const job of jobs) {
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>${fontCss()}${CSS}</style><body>${job.html}</body>`);
   await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
   await page.screenshot({ path: job.out, omitBackground: true });
 }
 await browser.close();

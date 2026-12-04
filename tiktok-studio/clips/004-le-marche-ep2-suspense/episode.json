@@ -1,0 +1,41 @@
+{
+  "id": "clip-004-le-marche-ep2",
+  "tag": "LE MARCHÉ · ÉP. 2",
+  "gap": 0.12,
+  "ambience": 0.8,
+  "beats": [
+    {"clip": "f01.mp4", "audio": "f01.wav", "text": "Un faux fruit ?! Répète un peu !", "who": "FRAISE", "color": "#FF8FC0",
+     "zoom": [1.0, 1.06], "punch": [1.1, 1.25]},
+    {"image": "main.png", "audio": "c02.wav", "text": "Chut. Une cliente.", "who": "CITRON", "badge": "../../personnages/citron.png", "color": "#FFE14D",
+     "quiet": true, "zoom": [1.0, 1.14], "focus": [0.5, 0.3], "audio_at": 0.25, "bed": "drone", "sfx": [{"name": "whoosh", "at": 0.0, "gain": 0.4}]},
+    {"clip": "c03.mp4", "audio": "c03.wav", "text": "Ça sent la salade de fruits.", "who": "CITRON", "color": "#FFE14D",
+     "quiet": true, "bed": "drone", "zoom": [1.0, 1.08]},
+    {"clip": "t04.mp4", "audio": "t04.wav", "text": "Moi ? Je suis un légume, hein.", "who": "TOMATE", "color": "#FF5A4D",
+     "quiet": true, "bed": "drone", "shadow": [0.02, 0.14]},
+    {"clip": "f05.mp4", "audio": "f05.wav", "text": "Y a deux minutes, t'étais un fruit !", "who": "FRAISE", "color": "#FF8FC0",
+     "quiet": true, "bed": "drone", "shadow": [0.14, 0.24], "punch": [1.1, 0.9]},
+    {"clip": "t06.mp4", "audio": "t06.wav", "text": "Bonne salade, les fruits. Bisous !", "who": "TOMATE", "color": "#FF5A4D",
+     "quiet": true, "bed": "drone", "shadow": [0.24, 0.34]},
+    {"image": "panier.png", "seconds": 1.5, "quiet": true, "zoom": [1.0, 1.12], "focus": [0.5, 0.5], "punch": [1.12, 0.0], "shake": 0.5,
+     "bed": "heartbeat", "sfx": [{"name": "hit", "at": 0.0, "gain": 0.5}]},
+    {"clip": "f08.mp4", "audio": "f08.wav", "text": "Faux fruit ? Finalement, ça me va !", "who": "FRAISE", "color": "#FF8FC0",
+     "quiet": true, "bed": ["heartbeat", "drone"], "shadow": [0.34, 0.46]},
+    {"clip": "c09.mp4", "audio": "c09.wav", "text": "Donc le seul fruit, c'est moi. Super.", "who": "CITRON", "color": "#FFE14D",
+     "quiet": true, "bed": ["heartbeat", "drone"], "shadow": [0.46, 0.58]},
+    {"clip": "f10.mp4", "audio": "f10.wav", "text": "C'est pas une salade ! C'est une ratatouille !", "who": "FRAISE", "color": "#FF8FC0",
+     "quiet": true, "shadow": [0.58, 0.62], "sfx": [{"name": "scratch", "at": 0.0, "gain": 0.35}, {"name": "ding", "at": 1.5, "gain": 0.3}], "punch": [1.1, 1.3]},
+    {"clip": "t11.mp4", "audio": "t11.wav", "text": "Je suis un fruit ! C'est scientifique !", "who": "TOMATE", "color": "#FF5A4D",
+     "quiet": true, "bed": "heartfast", "shadow": [0.62, 1.0], "zoom": [1.0, 1.1], "shake": 2.4},
+    {"image": "panier_tomate.png", "audio": "f12.wav", "text": "Bonne ratatouille. Bisous !", "who": "FRAISE", "badge": "../../personnages/fraise.png", "color": "#FF8FC0",
+     "quiet": true, "zoom": [1.0, 1.18], "focus": [0.5, 0.5], "audio_at": 0.45, "gap": 0.3, "sfx": [{"name": "hit", "at": 0.0, "gain": 0.55}]},
+    {"image": "main_retour.png", "audio": "t13.wav", "text": "Hé ! Elle a pas de dessert !", "who": "TOMATE (DANS LE PANIER)", "badge": "../../personnages/tomate.png", "color": "#FF5A4D",
+     "muffle": 1400, "quiet": true, "zoom": [1.08, 1.2], "focus": [0.5, 0.3], "audio_at": 0.4, "bed": "drone", "sfx": [{"name": "whoosh", "at": 0.3, "gain": 0.4}]},
+    {"clip": "c14.mp4", "audio": "c14.wav", "text": "Tarte aux fraises… ou au citron ?", "who": "CITRON", "color": "#FFE14D",
+     "quiet": true, "bed": "drone", "zoom": [1.0, 1.14], "shadow": [0.3, 0.72], "gap": 0.35, "sfx": [{"name": "heartbeat", "at": 2.2, "gain": 0.5, "d": 0.9}]}
+  ],
+  "end": {"text": "À suivre…", "sub": "FRAISE ou CITRON ? Vote en commentaire", "seconds": 2.0, "sfx": "hit", "sfx_gain": 0.5},
+  "post": {
+    "caption": "Une cliente arrive au marché… et d'un coup, plus personne ne veut être un fruit 😳 Regarde jusqu'au bout avant de voter : tarte aux FRAISES ou tarte au CITRON ? L'épisode 3 suivra le vote. Et oui : tomate, courgette, aubergine, poivron… botaniquement, la ratatouille est une salade de fruits (vérifie).",
+    "hashtags": ["fruits", "humour", "fraise", "tomate", "citron", "serie", "ia"]
+  }
+}

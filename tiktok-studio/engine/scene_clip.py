@@ -17,12 +17,19 @@ de la réplique plus un court silence ("gap").
 Mise en scène d'un plan : "zoom" (nombre, ou [début, fin]), "focus" ([x, y] entre 0 et 1, ou deux
 points pour un panoramique), "punch" ([facteur, instant]) pour un coup de zoom, "shake" (secondes de
 tremblement), "mood": "tense" (image assombrie), "quiet": true (l'ambiance se tait),
-"bed": "pulse" | "drone" | "heartbeat" | "ticks" (nappe tenue tant que les plans voisins la portent),
-"sfx": [{"name", "at", "gain", "d"}] (bruitages ; "at" est compté depuis le début du plan).
+"bed": "pulse" | "drone" | "heartbeat" | "ticks" (nappe tenue tant que les plans voisins la portent ;
+une liste en superpose plusieurs), "sfx": [{"name", "at", "gain", "d"}] (bruitages ; "at" est compté
+depuis le début du plan), "shadow": [début, fin] (ombre d'une main qui avance sur l'image, de 0 = hors
+champ à 1 = sur le personnage).
+
+Sous-titre d'une réplique : "who" affiche le nom du personnage au-dessus, "color" donne sa couleur,
+"badge" (image du personnage) ajoute sa pastille quand il parle hors champ, "muffle" (Hz) étouffe sa voix.
 
 Réglages d'ensemble : "speed" (accélération par défaut des clips), "gap", "tag", "ambience", "end".
 """
+import base64
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -117,8 +124,24 @@ SFX = {
     "ticks": lambda d: ticks(d or 2.0),
     "drone": lambda d: drone(d or 2.0),
     "pulse": lambda d: pulse(d or 2.0),
+    "heartfast": lambda d: heartbeat(d or 2.0, 150, 176),
 }
-BED_GAIN = {"pulse": 0.16, "drone": 0.16, "heartbeat": 0.5, "ticks": 0.3}
+BED_GAIN = {"pulse": 0.16, "drone": 0.16, "heartbeat": 0.5, "heartfast": 0.5, "ticks": 0.3}
+
+# Ombre d'une main ouverte, doigts vers le bas à gauche, bras qui sort par le haut à droite.
+HAND = ('<svg class="shade" viewBox="0 0 1080 1920"><g transform="translate(540 820) rotate(28)" fill="#000">'
+        '<rect x="-170" y="-1600" width="340" height="1500" rx="130"/><ellipse cx="0" cy="-70" rx="240" ry="250"/>'
+        + "".join(f'<rect x="-62" y="40" width="124" height="{h}" rx="62" transform="translate({x} 0) rotate({a})"/>'
+                  for x, a, h in ((-170, 20, 360), (-60, 7, 450), (60, -6, 430), (168, -19, 340)))
+        + '<rect x="-68" y="0" width="136" height="330" rx="68" transform="translate(215 -150) rotate(-58)"/></g></svg>')
+
+
+def badge(path):
+    """Pastille ronde : le visage du personnage, recadré au carré, en image intégrée."""
+    crop = "crop=iw*0.66:iw*0.66:iw*0.17:ih*0.43-iw*0.33,scale=224:224"
+    jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", crop, "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "-"],
+                         capture_output=True, check=True).stdout
+    return f'<img src="data:image/jpeg;base64,{base64.b64encode(jpg).decode()}">'
 
 
 # ----------------------------------------------------------------------------- image
@@ -159,6 +182,8 @@ def main():
     voices, frames = [], []
     for b in beats:
         v = load(base / b["audio"]) if "audio" in b else None
+        if v is not None and b.get("muffle"):          # voix étouffée (derrière un mur, au fond d'un panier)
+            v = build.filt(v, "lowpass", b["muffle"])
         voices.append(v)
         said = b.get("audio_at", 0.0) + np.where(np.abs(v) > 0.02)[0][-1] / SR + b.get("gap", gap0) if v is not None else None
         if "clip" in b:
@@ -175,7 +200,7 @@ def main():
     total = body + end_s
 
     # --- calques : étiquette de série, sous-titres, cartons, carton de fin
-    jobs, layers, subs = [], [], []
+    jobs, layers, subs, shadows = [], [], [], []
     if cfg.get("tag"):
         jobs.append({"out": str(work / "etiquette.png"), "html": f'<div class="epi"><span class="anton">{esc(cfg["tag"])}</span></div>'})
         layers.append((work / "etiquette.png", 0, body))
@@ -185,8 +210,15 @@ def main():
             f = work / f"carton_{i}.png"
             jobs.append({"out": str(f), "html": f'<div class="card anton out">{esc(b["card"])}</div>'})
             layers.append((f, starts[i], starts[i] + durs[i]))
+        if b.get("shadow") is not None:
+            c = b["shadow"]
+            shadows.append((starts[i], starts[i] + durs[i], *((c, c) if isinstance(c, (int, float)) else c)))
         if v is None:
             continue
+        who = ""
+        if b.get("who"):
+            who = (f'<div class="who">{badge(base / b["badge"]) if b.get("badge") else ""}'
+                   f'<span class="anton" style="background:{b.get("color", "#FFFFFF")}">{esc(b["who"])}</span></div>')
         spoken = np.where(np.abs(v) > 0.02)[0]
         at = starts[i] + b.get("audio_at", 0.0)
         a, z = at + spoken[0] / SR, at + spoken[-1] / SR
@@ -197,7 +229,7 @@ def main():
         w = np.cumsum([0] + [len(p) for p in parts]) / sum(len(p) for p in parts)
         for k, p in enumerate(parts):
             f = work / f"st_{i}_{k}.png"
-            jobs.append({"out": str(f), "html": f'<div class="sub anton out" style="color:{b.get("color", "#FFFFFF")}">{esc(p)}</div>'})
+            jobs.append({"out": str(f), "html": who + f'<div class="sub anton out" style="color:{b.get("color", "#FFFFFF")}">{esc(p)}</div>'})
             t0 = 0.0 if not subs and a < 0.4 else a + (z - a) * w[k] - 0.05
             t1 = max(starts[i] + durs[i], z + 0.25) if k == len(parts) - 1 else a + (z - a) * w[k + 1] - 0.05
             subs.append([f, t0, t1])
@@ -206,6 +238,8 @@ def main():
             s[2] = min(s[2], subs[k + 1][1])
         s[2] = min(s[2], body)
     layers += [tuple(s) for s in subs]
+    if shadows:
+        jobs.append({"out": str(work / "ombre.png"), "html": HAND})
     if end:
         jobs.append({"out": str(work / "fin.png"),
                      "html": f'<div class="dim"></div><div class="endt anton out">{esc(end["text"])}</div><div class="ends anton out">{esc(end["sub"])}</div>'})
@@ -228,15 +262,17 @@ def main():
     for st, b in zip(starts, beats):
         for fx in b.get("sfx", []):
             mix.add(SFX[fx["name"]](fx.get("d")), st + fx.get("at", 0.0), fx.get("gain", 0.4), fx.get("pan", 0.0))
-    i = 0
-    while i < len(beats):                 # nappes : une seule prise par suite de plans qui portent la même
-        bed = beats[i].get("bed")
-        j = i
-        while bed and j + 1 < len(beats) and beats[j + 1].get("bed") == bed:
-            j += 1
-        if bed:
-            mix.add(SFX[bed](starts[j] + durs[j] - starts[i]), starts[i], beats[i].get("bed_gain", BED_GAIN[bed]))
-        i = j + 1
+    beds = [b.get("bed") or [] for b in beats]
+    beds = [[x] if isinstance(x, str) else x for x in beds]
+    for bed in sorted({x for bl in beds for x in bl}):     # nappes : une seule prise par suite de plans qui portent la même
+        i = 0
+        while i < len(beats):
+            j = i
+            while bed in beds[i] and j + 1 < len(beats) and bed in beds[j + 1]:
+                j += 1
+            if bed in beds[i]:
+                mix.add(SFX[bed](starts[j] + durs[j] - starts[i]), starts[i], beats[i].get("bed_gain", BED_GAIN[bed]))
+            i = j + 1
     if end:
         if end.get("sfx", "bell") == "bell":
             for f in (440.0, 523.25, 659.25):
@@ -269,13 +305,19 @@ def main():
             chain.append(f"[{i}:v]trim=end_frame={nf},setpts=PTS-STARTPTS," + camera(b, nf, True) + f"[s{i}]")
     chain.append("".join(f"[s{i}]" for i in range(len(beats))) + f"concat=n={len(beats)}:v=1:a=0,tpad=stop_mode=clone:stop_duration={end_s}[v0]")
     last = "v0"
+    n_in = len(beats)
+    for k, (a, z, c0, c1) in enumerate(shadows):      # l'ombre glisse depuis le coin haut droit, sous les textes
+        inputs += ["-loop", "1", "-framerate", FPS, "-t", f"{total:.3f}", "-i", work / "ombre.png"]
+        c = f"({c0}+({c1 - c0})*clip((t-{a:.3f})/{z - a:.3f},0,1))"
+        chain.append(f"[{last}][{n_in}:v]overlay=x='(1-{c})*760':y='-(1-{c})*1250':enable='between(t,{a:.3f},{z - 0.001:.3f})'[h{k}]")
+        last, n_in = f"h{k}", n_in + 1
     for k, (f, a, z) in enumerate(layers):
         inputs += ["-i", f]
-        chain.append(f"[{last}][{len(beats) + k}:v]overlay=0:0:enable='between(t,{a:.3f},{z:.3f})'[o{k}]")
+        chain.append(f"[{last}][{n_in + k}:v]overlay=0:0:enable='between(t,{a:.3f},{z:.3f})'[o{k}]")
         last = f"o{k}"
     final = OUT / f"{cfg['id']}.mp4"
     run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-i", work / "audio.wav", "-filter_complex", ";".join(chain),
-         "-map", f"[{last}]", "-map", f"{len(beats) + len(layers)}:a", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+         "-map", f"[{last}]", "-map", f"{n_in + len(layers)}:a", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
          "-r", FPS, "-t", f"{total:.3f}", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", final])
     post = cfg.get("post", {})
     (OUT / f"{cfg['id']}-legende.txt").write_text(post.get("caption", "") + "\n\n" + " ".join("#" + h for h in post.get("hashtags", [])) + "\n", encoding="utf-8")
