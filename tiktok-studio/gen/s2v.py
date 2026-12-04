@@ -6,6 +6,12 @@ annule la seconde dès que la première a rendu sa vidéo. Lancer tous les plans
     setsid nohup python3 gen/s2v.py <image.png> <réplique.wav> <sortie.mp4> [480P|720P] &
 
 Le rang dans la file est journalisé dans <sortie.mp4>.log.
+
+Quand la file dépasse une heure, préférer gen/file.py : la demande est déposée sans connexion ouverte (rien à
+perdre en cas de coupure) et la vidéo se récupère à la fin avec le ticket :
+
+    python3 gen/file.py depose Wan-AI/Wan2.2-S2V /predict <ticket.json> ref_img=@<image> audio=@<réplique.wav> resolution=720P
+    python3 gen/file.py recupere <ticket.json> <sortie.mp4>
 """
 import os, shutil, sys, threading, time
 from gradio_client import Client, handle_file
