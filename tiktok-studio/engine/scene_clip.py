@@ -25,7 +25,11 @@ champ à 1 = sur le personnage).
 Sous-titre d'une réplique : "who" affiche le nom du personnage au-dessus, "color" donne sa couleur,
 "badge" (image du personnage) ajoute sa pastille quand il parle hors champ, "muffle" (Hz) étouffe sa voix.
 
-Réglages d'ensemble : "speed" (accélération par défaut des clips), "gap", "tag", "ambience", "end".
+Un "|" dans "text" coupe le sous-titre en deux cartons : le second n'apparaît qu'après le plus long silence
+de la réplique, pour ne pas dévoiler la chute avant qu'elle soit dite.
+
+Réglages d'ensemble : "speed" (accélération par défaut des clips), "gap", "tag", "ambience", "end",
+"hook" ({"text", "size", "seconds"} : accroche écrite sur le premier plan).
 """
 import base64
 import json
@@ -57,7 +61,9 @@ def heartbeat(d, bpm0=76, bpm1=136):
     out, t = np.zeros(int(d * SR)), 0.0
     while t < d - 0.3:
         for off, g in ((0.0, 1.0), (0.15, 0.6)):
-            _place(out, build.filt(build.boom(190, 60, 0.2, 0.055), "lowpass", 500) * g, t + off)
+            low = build.filt(build.boom(190, 60, 0.2, 0.055), "lowpass", 500)
+            mid = build.filt(build.boom(420, 170, 0.2, 0.04), "bandpass", [180, 1200])      # ce qu'un téléphone restitue
+            _place(out, (0.6 * low + 0.9 * mid) * g, t + off)
         t += 60 / (bpm0 + (bpm1 - bpm0) * t / d)
     return out
 
@@ -65,9 +71,9 @@ def heartbeat(d, bpm0=76, bpm1=136):
 def drone(d):
     """Nappe inquiétante : deux notes à un demi-ton d'écart, qui tremblent."""
     t = build.axis(d)
-    s = sum(build.saw(f, t, 6) for f in (110.0, 116.54, 220.6)) / 3
-    s = build.filt(s, "lowpass", 900) * (0.75 + 0.25 * np.sin(2 * np.pi * 5.5 * t))
-    air = build.filt(build.rng.standard_normal(len(t)), "bandpass", [400, 1100]) * 0.12
+    s = sum(build.saw(f, t, 6) for f in (110.0, 116.54, 220.6)) / 3 + 0.5 * sum(build.saw(f, t, 4) for f in (440.0, 466.16)) / 2
+    s = build.filt(s, "lowpass", 1400) * (0.75 + 0.25 * np.sin(2 * np.pi * 5.5 * t))
+    air = build.filt(build.rng.standard_normal(len(t)), "bandpass", [400, 1100]) * 0.2
     return (s + air) * np.minimum(1, t / 0.5) * np.minimum(1, (d - t) / 0.2)
 
 
@@ -95,10 +101,12 @@ def ticks(d, rate=2.0):
 def hit(d=1.4):
     """Coup dramatique : accord mineur grave et choc."""
     t = build.axis(d)
-    chord = sum(build.saw(f, t, 8) for f in (110.0, 130.81, 164.81, 220.0)) / 4
-    out = build.filt(chord, "lowpass", 1500) * np.exp(-t / 0.42) * 0.9
+    chord = sum(build.saw(f, t, 8) for f in (110.0, 130.81, 164.81, 220.0, 261.63)) / 4
+    out = build.filt(chord, "lowpass", 2200) * np.exp(-t / 0.42) * 1.3
     b = build.boom(170, 55, 0.6, 0.18)
-    out[: len(b)] += b * 0.8
+    out[: len(b)] += b * 0.6
+    k = build.filt(build.boom(600, 200, 0.25, 0.05), "bandpass", [200, 1500])
+    out[: len(k)] += k * 0.5
     return out * np.minimum(1, t / 0.004)
 
 
@@ -126,7 +134,7 @@ SFX = {
     "pulse": lambda d: pulse(d or 2.0),
     "heartfast": lambda d: heartbeat(d or 2.0, 150, 176),
 }
-BED_GAIN = {"pulse": 0.16, "drone": 0.16, "heartbeat": 0.5, "heartfast": 0.5, "ticks": 0.3}
+BED_GAIN = {"pulse": 0.16, "drone": 0.16, "heartbeat": 0.25, "heartfast": 0.25, "ticks": 0.3}
 
 # Ombre d'une main ouverte, doigts vers le bas à gauche, bras qui sort par le haut à droite.
 HAND = ('<svg class="shade" viewBox="0 0 1080 1920"><g transform="translate(540 820) rotate(28)" fill="#000">'
@@ -144,12 +152,28 @@ def badge(path):
     return f'<img src="data:image/jpeg;base64,{base64.b64encode(jpg).decode()}">'
 
 
-def even(v, target=-17.0):
-    """Met une réplique au même volume ressenti que les autres : niveau moyen des passages parlés, pas la crête."""
-    n = int(0.05 * SR)
-    rms = np.array([np.sqrt((v[i : i + n] ** 2).mean()) for i in range(0, max(1, len(v) - n), n)])
-    loud = rms[rms > 0.1 * rms.max()]
-    return v * 10 ** (target / 20) / max(1e-6, np.sqrt((loud ** 2).mean()))
+def even(v, target=-18.4):
+    """Met une réplique au même volume ressenti que les autres : sonie pondérée K, moyenne de la mesure
+    pleine bande (casque) et de la mesure au-dessus de 150 Hz (haut-parleur de téléphone)."""
+    import pyloudnorm
+    meter, pad = pyloudnorm.Meter(SR), int(0.1 * SR)
+    heard = [meter.integrated_loudness(np.pad(x, pad)) for x in (v, build.filt(v, "highpass", 150, 4))]
+    return v * 10 ** ((target - sum(heard) / 2) / 20)
+
+
+def soft(x, knee=0.6, top=0.84):
+    """Limiteur doux : rien ne change sous le genou, les crêtes s'arrondissent au-dessus."""
+    a = np.abs(x)
+    return np.where(a <= knee, x, np.sign(x) * (knee + (top - knee) * np.tanh((a - knee) / (top - knee))))
+
+
+def pauses(v, least=0.15):
+    """Silences à l'intérieur d'une réplique : liste de (début, fin) en secondes depuis le début du fichier."""
+    n = int(0.01 * SR)
+    env = np.sqrt(np.convolve(v ** 2, np.ones(n) / n, mode="same"))
+    on = np.where(env > 0.03 * env.max())[0]
+    gaps = np.where(np.diff(on) > least * SR)[0]
+    return [(on[g] / SR, on[g + 1] / SR) for g in gaps]
 
 
 # ----------------------------------------------------------------------------- image
@@ -212,6 +236,10 @@ def main():
     if cfg.get("tag"):
         jobs.append({"out": str(work / "etiquette.png"), "html": f'<div class="epi"><span class="anton">{esc(cfg["tag"])}</span></div>'})
         layers.append((work / "etiquette.png", 0, body))
+    if cfg.get("hook"):                   # accroche écrite sur le premier plan : l'enjeu, lisible sans le son
+        h = cfg["hook"]
+        jobs.append({"out": str(work / "accroche.png"), "html": f'<div class="hook anton out" style="font-size:{h.get("size", 84)}px">{esc(h["text"])}</div>'})
+        layers.append((work / "accroche.png", 0, h.get("seconds", durs[0])))
     last_end = 0.0
     for i, (b, v) in enumerate(zip(beats, voices)):
         if "card" in b:
@@ -233,14 +261,28 @@ def main():
         if a < last_end - 0.08:
             print(f"  ⚠ la réplique du plan {i + 1} commence {last_end - a:.2f} s avant la fin de la précédente")
         last_end = z
-        parts = chunks(b["text"])
-        w = np.cumsum([0] + [len(p) for p in parts]) / sum(len(p) for p in parts)
-        for k, p in enumerate(parts):
-            f = work / f"st_{i}_{k}.png"
-            jobs.append({"out": str(f), "html": who + f'<div class="sub anton out" style="color:{b.get("color", "#FFFFFF")}">{esc(p)}</div>'})
-            t0 = 0.0 if not subs and a < 0.4 else a + (z - a) * w[k] - 0.05
-            t1 = max(starts[i] + durs[i], z + 0.25) if k == len(parts) - 1 else a + (z - a) * w[k + 1] - 0.05
-            subs.append([f, t0, t1])
+        segs = [s.strip() for s in b["text"].split("|")]
+        rests = sorted(sorted(pauses(v), key=lambda p: p[0] - p[1])[: len(segs) - 1])      # les silences les plus longs, dans l'ordre
+        if len(rests) < len(segs) - 1:
+            segs, rests = [" ".join(segs)], []
+        edges = [a] + [at + r[1] for r in rests] + [z]          # début parlé de chaque segment, puis fin de la réplique
+        ends = [at + r[0] for r in rests] + [z]                 # fin parlée de chaque segment
+        cut, k = starts[i] + durs[i], 0
+        for j, seg in enumerate(segs):
+            parts = chunks(seg)
+            w = np.cumsum([0] + [len(p) for p in parts]) / sum(len(p) for p in parts)
+            for m, p in enumerate(parts):
+                f = work / f"st_{i}_{k}.png"
+                jobs.append({"out": str(f), "html": who + f'<div class="sub anton out" style="color:{b.get("color", "#FFFFFF")}">{esc(p)}</div>'})
+                t0 = edges[j] + (ends[j] - edges[j]) * w[m] - 0.05
+                if not subs and a < 0.4:
+                    t0 = 0.0
+                elif k == 0 and 0 <= a - starts[i] < 0.2:
+                    t0 = starts[i]                              # le carton change sur la coupe, pas deux images après
+                last = j == len(segs) - 1 and m == len(parts) - 1
+                t1 = (cut if z < cut else z + 0.25) if last else 1e9   # sinon : jusqu'au carton suivant
+                subs.append([f, t0, t1])
+                k += 1
     for k, s in enumerate(subs):          # un sous-titre s'efface quand le suivant arrive
         if k + 1 < len(subs):
             s[2] = min(s[2], subs[k + 1][1])
@@ -264,9 +306,15 @@ def main():
     k = int(0.08 * SR)
     level = np.convolve(level, np.ones(k) / k, mode="same")
     mix.buf[:n] += village_ambience(total)[:n] * level[:, None]
+    said = build.Mix(total)
     for st, v, b in zip(starts, voices, beats):
         if v is not None:
-            mix.add(even(v), st + b.get("audio_at", 0.0), b.get("gain", 1.0))
+            said.add(even(v), st + b.get("audio_at", 0.0), b.get("gain", 1.0))
+    mix.buf += said.buf
+    k = int(0.12 * SR)                    # les nappes baissent de moitié pendant qu'on parle, et remontent dans les silences
+    talking = np.convolve((np.abs(said.buf[:, 0]) > 0.02).astype(float), np.ones(k) / k, mode="same") > 0.05
+    k = int(0.08 * SR)
+    duck = 1 - 0.5 * np.convolve(talking.astype(float), np.ones(k) / k, mode="same")
     for st, b in zip(starts, beats):
         for fx in b.get("sfx", []):
             mix.add(SFX[fx["name"]](fx.get("d")), st + fx.get("at", 0.0), fx.get("gain", 0.4), fx.get("pan", 0.0))
@@ -279,7 +327,8 @@ def main():
             while bed in beds[i] and j + 1 < len(beats) and bed in beds[j + 1]:
                 j += 1
             if bed in beds[i]:
-                mix.add(SFX[bed](starts[j] + durs[j] - starts[i]), starts[i], beats[i].get("bed_gain", BED_GAIN[bed]))
+                s, i0 = SFX[bed](starts[j] + durs[j] - starts[i]), int(round(starts[i] * SR))
+                mix.add(s * duck[i0 : i0 + len(s)], starts[i], beats[i].get("bed_gain", BED_GAIN[bed]))
             i = j + 1
     if end:
         if end.get("sfx", "bell") == "bell":
@@ -290,7 +339,7 @@ def main():
     audio = mix.buf[:n]
     import pyloudnorm
     audio = audio * 10 ** ((-14.0 - pyloudnorm.Meter(SR).integrated_loudness(audio)) / 20)
-    sf.write(work / "audio.wav", np.tanh(audio / 0.84) * 0.84, SR, subtype="PCM_16")
+    sf.write(work / "audio.wav", soft(audio), SR, subtype="PCM_16")
 
     # --- image
     inputs, chain = [], []
@@ -315,13 +364,14 @@ def main():
     last = "v0"
     n_in = len(beats)
     for k, (a, z, c0, c1) in enumerate(shadows):      # l'ombre glisse depuis le coin haut droit, sous les textes
-        inputs += ["-loop", "1", "-framerate", FPS, "-t", f"{total:.3f}", "-i", work / "ombre.png"]
+        inputs += ["-i", work / "ombre.png"]
         c = f"({c0}+({c1 - c0})*clip((t-{a:.3f})/{z - a:.3f},0,1))"
-        chain.append(f"[{last}][{n_in}:v]overlay=x='(1-{c})*760':y='-(1-{c})*1250':enable='between(t,{a:.3f},{z - 0.001:.3f})'[h{k}]")
+        off = total if z > body - 1e-6 else z                    # l'ombre du dernier plan reste sous le carton de fin
+        chain.append(f"[{last}][{n_in}:v]overlay=x='(1-{c})*760':y='-(1-{c})*1250':enable='between(t,{a - 0.5 / FPS:.3f},{off - 0.5 / FPS:.3f})'[h{k}]")
         last, n_in = f"h{k}", n_in + 1
     for k, (f, a, z) in enumerate(layers):
         inputs += ["-i", f]
-        chain.append(f"[{last}][{n_in + k}:v]overlay=0:0:enable='between(t,{a:.3f},{z:.3f})'[o{k}]")
+        chain.append(f"[{last}][{n_in + k}:v]overlay=0:0:enable='between(t,{a - 0.5 / FPS:.3f},{z - 0.5 / FPS:.3f})'[o{k}]")
         last = f"o{k}"
     final = OUT / f"{cfg['id']}.mp4"
     run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-i", work / "audio.wav", "-filter_complex", ";".join(chain),
