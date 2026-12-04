@@ -29,7 +29,11 @@ Un "|" dans "text" coupe le sous-titre en deux cartons : le second n'apparaît q
 de la réplique, pour ne pas dévoiler la chute avant qu'elle soit dite.
 
 Réglages d'ensemble : "speed" (accélération par défaut des clips), "gap", "tag", "ambience", "end",
-"hook" ({"text", "size", "seconds"} : accroche écrite sur le premier plan).
+"hook" ({"text", "size", "beats" ou "seconds"} : accroche écrite sur les premiers plans). "end" accepte "top"
+(hauteur du carton de fin en pixels, pour ne pas couvrir un visage) et "size".
+
+Un clip animé à partir de la voix peut commencer après le début de sa réplique : "lead" (secondes) fige sa
+première image d'autant, pour que les lèvres retombent sur la voix (0.1875 pour l'outil Wan S2V).
 """
 import base64
 import json
@@ -45,7 +49,7 @@ import build
 from dialogue_clip import chunks, duration, esc, load, run
 from finish_clip import village_ambience
 
-ROOT, OUT, SR, FPS = build.ROOT, build.OUT, build.SR, 24
+ROOT, OUT, SR, FPS = build.ROOT, build.OUT, build.SR, 30      # 30 i/s : cadence régulière pour les clips à 15 et 24 x 1,25 i/s
 
 
 # ----------------------------------------------------------------------------- bruitages
@@ -146,19 +150,19 @@ HAND = ('<svg class="shade" viewBox="0 0 1080 1920"><g transform="translate(540 
 
 def badge(path):
     """Pastille ronde : le visage du personnage, recadré au carré, en image intégrée."""
-    crop = "crop=iw*0.66:iw*0.66:iw*0.17:ih*0.43-iw*0.33,scale=224:224"
+    crop = "crop=iw*0.84:iw*0.84:iw*0.08:ih*0.36-iw*0.42,scale=224:224"      # assez large pour garder les feuilles : fraise et tomate se distinguent
     jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", crop, "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "-"],
                          capture_output=True, check=True).stdout
     return f'<img src="data:image/jpeg;base64,{base64.b64encode(jpg).decode()}">'
 
 
 def even(v, target=-18.4):
-    """Met une réplique au même volume ressenti que les autres : sonie pondérée K, moyenne de la mesure
-    pleine bande (casque) et de la mesure au-dessus de 150 Hz (haut-parleur de téléphone)."""
+    """Met une réplique au même volume ressenti que les autres : sonie pondérée K, moyenne des mesures
+    pleine bande (casque), au-dessus de 150 Hz et au-dessus de 300 Hz (haut-parleur de téléphone)."""
     import pyloudnorm
     meter, pad = pyloudnorm.Meter(SR), int(0.1 * SR)
-    heard = [meter.integrated_loudness(np.pad(x, pad)) for x in (v, build.filt(v, "highpass", 150, 4))]
-    return v * 10 ** ((target - sum(heard) / 2) / 20)
+    heard = [meter.integrated_loudness(np.pad(x, pad)) for x in (v, build.filt(v, "highpass", 150, 4), build.filt(v, "highpass", 300, 4))]
+    return v * 10 ** ((target - sum(heard) / len(heard)) / 20)
 
 
 def soft(x, knee=0.6, top=0.84):
@@ -190,13 +194,13 @@ def camera(b, frames, still):
     zoom = f"({z0}+({z1 - z0})*{p})"
     if b.get("punch"):
         factor, at = b["punch"]
-        zoom += f"*(1+{factor - 1}*clip((on-{at * FPS:.1f})/3,0,1))"
+        zoom += f"*(1+{factor - 1}*clip((on-{at * FPS:.1f})/{0.125 * FPS:.2f},0,1))"
     x = f"(iw-iw/zoom)*({fx0}+({fx1 - fx0})*{p})"
     y = f"(ih-ih/zoom)*({fy0}+({fy1 - fy0})*{p})"
     if shake:
         fade = f"max(0,1-on/{shake * FPS:.1f})"
-        x += f"+26*sin(on*2.9)*{fade}"
-        y += f"+20*cos(on*3.7)*{fade}"
+        x += f"+26*sin(on*{69.6 / FPS:.3f})*{fade}"
+        y += f"+20*cos(on*{88.8 / FPS:.3f})*{fade}"
     mood = {"tense": ",eq=saturation=0.72:contrast=1.08:brightness=-0.04,vignette=angle=PI/4.2",
             "dark": ",eq=saturation=0.5:contrast=1.12:brightness=-0.10,vignette=angle=PI/3.6"}.get(b.get("mood"), "")
     return (f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
@@ -219,7 +223,7 @@ def main():
         voices.append(v)
         said = b.get("audio_at", 0.0) + np.where(np.abs(v) > 0.02)[0][-1] / SR + b.get("gap", gap0) if v is not None else None
         if "clip" in b:
-            natural = (duration(base / b["clip"]) - b.get("from", 0.0)) / b.get("speed", speed0)
+            natural = (duration(base / b["clip"]) - b.get("from", 0.0)) / b.get("speed", speed0) + b.get("lead", 0.0)
             d = min(b.get("seconds", said or natural), natural) + b.get("hold", 0)
         else:
             d = b["seconds"] if "seconds" in b else said
@@ -239,7 +243,7 @@ def main():
     if cfg.get("hook"):                   # accroche écrite sur le premier plan : l'enjeu, lisible sans le son
         h = cfg["hook"]
         jobs.append({"out": str(work / "accroche.png"), "html": f'<div class="hook anton out" style="font-size:{h.get("size", 84)}px">{esc(h["text"])}</div>'})
-        layers.append((work / "accroche.png", 0, h.get("seconds", durs[0])))
+        layers.append((work / "accroche.png", 0, h.get("seconds", sum(durs[: h.get("beats", 1)]))))
     last_end = 0.0
     for i, (b, v) in enumerate(zip(beats, voices)):
         if "card" in b:
@@ -291,8 +295,13 @@ def main():
     if shadows:
         jobs.append({"out": str(work / "ombre.png"), "html": HAND})
     if end:
+        st_t = st_s = ""
+        if "top" in end:                  # carton placé plus bas ou plus haut, dans la colonne libre des boutons de l'application
+            size = end.get("size", 160)
+            st_t = f' style="top:{end["top"]}px;font-size:{size}px;line-height:1.2"'
+            st_s = f' style="left:150px;width:780px;top:{end["top"] + round(size * 1.25)}px;font-size:68px"'
         jobs.append({"out": str(work / "fin.png"),
-                     "html": f'<div class="dim"></div><div class="endt anton out">{esc(end["text"])}</div><div class="ends anton out">{esc(end["sub"])}</div>'})
+                     "html": f'<div class="dim"></div><div class="endt anton out"{st_t}>{esc(end["text"])}</div><div class="ends anton out"{st_s}>{esc(end["sub"])}</div>'})
         layers.append((work / "fin.png", body, total))
     run(["node", "engine/overlay.mjs"], input=json.dumps(jobs), text=True)
 
@@ -348,7 +357,8 @@ def main():
         if "clip" in b:
             k, src0 = b.get("speed", speed0), b.get("from", 0.0)
             inputs += ["-i", base / b["clip"]]
-            head = (f"[{i}:v]trim=start={src0:.3f}:duration={(d - b.get('hold', 0)) * k:.3f},setpts=(PTS-STARTPTS)/{k},fps={FPS},"
+            lead = b.get("lead", 0.0)        # la première image attend "lead" secondes : le clip a été animé sans le début de la réplique
+            head = (f"[{i}:v]trim=start={src0:.3f}:duration={(d - b.get('hold', 0) - lead) * k:.3f},setpts=(PTS-STARTPTS)/{k}+{lead}/TB,fps={FPS}:start_time=0,"
                     f"tpad=stop_mode=clone:stop_duration=3,trim=end_frame={nf},setpts=PTS-STARTPTS,")
             chain.append(head + camera(b, nf, False) + f"[s{i}]")
         elif "card" in b:
